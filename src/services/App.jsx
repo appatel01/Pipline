@@ -1,5 +1,6 @@
 
 import { useState, useEffect, useRef } from "react";
+import ReactMarkdown from "react-markdown";
 
 import SetupIntro from "../pages/SetupIntro";
 import OnboardingWizard from "../pages/OnboardingWizard";
@@ -99,6 +100,7 @@ function App() {
   const [loading, setLoading] = useState(false);
 
   // Prevent duplicate profile loading during auth events.
+
   const setupFlowRef = useRef(false);
 
   // ======================================
@@ -173,8 +175,6 @@ function App() {
 
           if (shouldShowSetup === "true") {
 
-            // Remove flag after processing.
-
             sessionStorage.removeItem(
               "piplineShowSetupAfterGoogle"
             );
@@ -184,8 +184,7 @@ function App() {
             setShowSetup(true);
             setShowWizard(false);
 
-            // Keep existing profile during an update.
-            // Only clear profile for a new user.
+            // Preserve existing profile during updates.
 
             const savedProfile = localStorage.getItem(
               `piplineProfile_${currentUser.id}`
@@ -207,83 +206,6 @@ function App() {
         }
       }
     );
-
-    // GET EXISTING SESSION
-
-    async function initializeAuth() {
-      try {
-        const { data, error } =
-          await supabase.auth.getSession();
-
-        if (error) throw error;
-
-        if (!mounted) return;
-
-        // If INITIAL_SESSION already handled the session,
-        // don't overwrite its screen selection.
-
-        if (data.session && setupFlowRef.current) {
-          return;
-        }
-
-        if (data.session?.user) {
-
-          const currentUser = data.session.user;
-
-          setUser(currentUser);
-
-          const shouldShowSetup =
-            sessionStorage.getItem(
-              "piplineShowSetupAfterGoogle"
-            );
-
-          if (shouldShowSetup === "true") {
-
-            sessionStorage.removeItem(
-              "piplineShowSetupAfterGoogle"
-            );
-
-            setupFlowRef.current = true;
-
-            setShowSetup(true);
-            setShowWizard(false);
-
-            const savedProfile = localStorage.getItem(
-              `piplineProfile_${currentUser.id}`
-            );
-
-            setStudentProfile(
-              savedProfile
-                ? JSON.parse(savedProfile)
-                : null
-            );
-
-          } else if (!setupFlowRef.current) {
-
-            loadUserProfile(currentUser);
-
-          }
-
-        } else {
-
-          setUser(null);
-          setStudentProfile(null);
-          setShowSetup(false);
-          setShowWizard(false);
-
-        }
-
-      } catch (error) {
-        console.error("Authentication error:", error);
-
-      } finally {
-        if (mounted) {
-          setAuthLoading(false);
-        }
-      }
-    }
-
-    initializeAuth();
 
     return () => {
       mounted = false;
@@ -308,12 +230,18 @@ function App() {
   async function askPip(e) {
     e.preventDefault();
 
-    if (!question.trim()) return;
+    if (!question.trim() || loading) return;
+
+    const userQuestion = question.trim();
 
     setLoading(true);
     setAnswer("");
 
     try {
+
+      // Send BOTH the question and career profile
+      // to the backend.
+
       const response = await fetch("/api/pip", {
         method: "POST",
 
@@ -322,7 +250,8 @@ function App() {
         },
 
         body: JSON.stringify({
-          message: question.trim(),
+          message: userQuestion,
+          profile: studentProfile,
         }),
       });
 
@@ -339,6 +268,8 @@ function App() {
       setAnswer(
         data.reply || "Pip couldn't generate a reply."
       );
+
+      setQuestion("");
 
     } catch (error) {
       console.error("Pip error:", error);
@@ -374,7 +305,10 @@ function App() {
 
     } catch (error) {
       console.error("Could not save profile:", error);
-      alert("Unable to save your profile. Please try again.");
+
+      alert(
+        "Unable to save your profile. Please try again."
+      );
     }
   }
 
@@ -601,11 +535,46 @@ function App() {
       {chatOpen && (
         <div className="chat-panel">
 
-          <h3>Hi! I'm Pip.</h3>
+          <div className="chat-header">
 
-          <p>
-            Your AI career assistant, powered by Gemini.
-          </p>
+            <div>
+              <h3>Hi! I'm Pip.</h3>
+
+              <p>
+                Your AI career assistant, powered by Gemini.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="chat-close"
+              onClick={() => setChatOpen(false)}
+              aria-label="Close chat"
+            >
+              ×
+            </button>
+
+          </div>
+
+          {/* CHAT RESPONSE */}
+
+          {answer && (
+            <div className="chat-answer">
+              <ReactMarkdown>
+                {answer}
+              </ReactMarkdown>
+            </div>
+          )}
+
+          {/* LOADING MESSAGE */}
+
+          {loading && (
+            <div className="chat-loading">
+              Pip is thinking...
+            </div>
+          )}
+
+          {/* CHAT INPUT */}
 
           <form onSubmit={askPip}>
 
@@ -613,19 +582,17 @@ function App() {
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Ask me anything..."
+              disabled={loading}
             />
 
-            <button disabled={loading}>
+            <button
+              type="submit"
+              disabled={loading || !question.trim()}
+            >
               {loading ? "Thinking..." : "Send"}
             </button>
 
           </form>
-
-          {answer && (
-            <div className="chat-answer">
-              {answer}
-            </div>
-          )}
 
         </div>
       )}
